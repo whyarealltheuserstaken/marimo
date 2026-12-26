@@ -45,6 +45,9 @@ class CellDef(Node):
     options: dict[str, Any] = field(default_factory=dict)
 
     _ast: NodeRef | None = None
+    # Trailing comments on `@app.cell` / `def _():` are outside the cell body.
+    decorator_comment: str = ""
+    signature_comment: str = ""
 
     def __post_init__(self) -> None:
         from marimo._ast.parse import extract_lineno

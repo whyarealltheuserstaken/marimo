@@ -2625,3 +2625,137 @@ def test_comment_only_setup_with_line_separator() -> None:
     comment = "# before\u2028after"
     source = wrap_generate_filecontents([comment], [SETUP_CELL_NAME])
     assert f"with app.setup:\n    {comment}\n    pass\n" in source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+@app.cell  # pragma: no cover
+def _():
+    print("hello world")
+
+
+if __name__ == "__main__":
+    app.run()
+""",
+        """\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+@app.cell
+def _():  # pragma: no cover
+    print("hello world")
+
+
+if __name__ == "__main__":
+    app.run()
+""",
+        """\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+@app.cell(hide_code=True)  # type: ignore
+def _():  # noqa
+    print("hello world")
+
+
+if __name__ == "__main__":
+    app.run()
+""",
+        """\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+@app.cell(hide_code=True)  # noqa
+def _(foo):  # pragma: no cover
+    print(foo)
+
+
+@app.cell
+def _():
+    foo = 1
+    return (foo,)
+
+
+if __name__ == "__main__":
+    app.run()
+""",
+        """\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+@app.function  # pragma: no cover
+def foo():  # sig
+    return 1
+
+
+@app.cell
+def _():
+    foo()
+
+
+if __name__ == "__main__":
+    app.run()
+""",
+    ],
+)
+def test_header_comments_round_trip(source: str) -> None:
+    from marimo._convert.converters import MarimoConvert
+
+    generated = MarimoConvert.from_py(source).to_py()
+    assert generated == source.replace(
+        '__generated_with = "0.0.0"',
+        f'__generated_with = "{__version__}"',
+    )
+    assert MarimoConvert.from_py(generated).to_py() == generated
+
+
+def test_header_comments_survive_inferred_signature() -> None:
+    from marimo._convert.converters import MarimoConvert
+
+    source = """\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+@app.cell
+def _():
+    foo = 1
+    return (foo,)
+
+
+@app.cell  # pragma: no cover
+def _(foo):  # type: ignore
+    print(foo)
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+    generated = MarimoConvert.from_py(source).to_py(infer_types="jedi")
+    assert "@app.cell  # pragma: no cover" in generated
+    assert "def _(foo: int):  # type: ignore" in generated
+    assert (
+        MarimoConvert.from_py(generated).to_py(infer_types="jedi") == generated
+    )

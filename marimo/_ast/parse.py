@@ -257,6 +257,20 @@ class Extractor:
 
         return ParseResult(fixed_dedent(code), violations=violations)
 
+    def _decorator_comment(
+        self, decorator: ast.Attribute | ast.Call | None
+    ) -> str:
+        if (
+            decorator is None
+            or decorator.end_lineno is None
+            or decorator.end_col_offset is None
+        ):
+            return ""
+        return trailing_comment(
+            self.lines[decorator.end_lineno - 1],
+            decorator.end_col_offset,
+        )
+
     def to_cell_def(
         self, node: FnNode, kwargs: dict[str, Any]
     ) -> ParseResult[CellDef]:
@@ -274,6 +288,7 @@ class Extractor:
             block_start="def",
         )
         start_lineno = node.lineno + lineno_offset
+        signature_comment = extract_signature_comment(function_code)
 
         end_lineno = _none_to_0(node.end_lineno)
         end_col_offset = node.end_col_offset
@@ -313,6 +328,7 @@ class Extractor:
                             end_lineno=start_lineno,
                             end_col_offset=len(self.lines[-1]),
                             name=getattr(node, "name", DEFAULT_CELL_NAME),
+                            signature_comment=signature_comment,
                         ),
                         violations=violations,
                     )
@@ -376,6 +392,7 @@ class Extractor:
                 end_col_offset=_none_to_0(node.end_col_offset)
                 + end_col_offset,
                 name=getattr(node, "name", DEFAULT_CELL_NAME),
+                signature_comment=signature_comment,
             ),
             violations=violations,
         )
@@ -420,6 +437,8 @@ class Extractor:
                 else:
                     attribute = decorator.attr
 
+            decorator_comment = self._decorator_comment(decorator)
+
             # switch on app.cell vs app.function
             if attribute == "cell":
                 assert isinstance(
@@ -427,7 +446,9 @@ class Extractor:
                 ), "@app.cell cannot be used on classes."
                 cell_result = self.to_cell_def(node, kwargs)
                 violations.extend(cell_result.violations)
-                return ParseResult(cell_result.unwrap(), violations=violations)
+                cell = cell_result.unwrap()
+                cell.decorator_comment = decorator_comment
+                return ParseResult(cell, violations=violations)
             cell_types: dict[str | None, type[CellDef]] = {
                 "function": FunctionCell,
                 "class_definition": ClassCell,
@@ -441,6 +462,7 @@ class Extractor:
                         code=code_result.unwrap(),
                         _ast=node,
                         options=kwargs,
+                        decorator_comment=decorator_comment,
                     ),
                     violations=violations,
                 )
@@ -814,6 +836,53 @@ def _eval_kwargs(
 
 def _none_to_0(n: int | None) -> int:
     return n if n is not None else 0
+
+
+def trailing_comment(line: str, end_col_offset: int) -> str:
+    """Return a trailing `# ...` comment after a UTF-8 AST column."""
+    suffix = line[_character_offset(line, end_col_offset) :].strip()
+    return suffix if suffix.startswith("#") else ""
+
+
+def extract_signature_comment(function_code: str) -> str:
+    """Return a comment that trails a function header colon, if any."""
+    tokens = tokenize(io.BytesIO(function_code.encode("utf-8")).readline)
+    seen_def = False
+    paren_counter: int | None = None
+    found_colon = False
+    for tok in tokens:
+        if not seen_def:
+            if tok.type == token_types.NAME and tok.string == "def":
+                seen_def = True
+            continue
+        if tok.type == token_types.OP and tok.string == "(":
+            paren_counter = 1 if paren_counter is None else paren_counter + 1
+        elif tok.type == token_types.OP and tok.string == ")":
+            if paren_counter is not None:
+                paren_counter -= 1
+        elif (
+            tok.type == token_types.OP
+            and tok.string == ":"
+            and paren_counter in (None, 0)
+        ):
+            found_colon = True
+            break
+    if not found_colon:
+        return ""
+    for tok in tokens:
+        if tok.type == token_types.COMMENT:
+            return tok.string
+        if tok.type not in {
+            token_types.NL,
+            token_types.NEWLINE,
+            token_types.INDENT,
+            token_types.DEDENT,
+            token_types.ENDMARKER,
+        }:
+            return ""
+        if tok.type == token_types.NEWLINE:
+            return ""
+    return ""
 
 
 def extract_offsets_post_colon(

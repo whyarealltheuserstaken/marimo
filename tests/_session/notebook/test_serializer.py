@@ -157,6 +157,28 @@ def __():
         assert result.filename == filepath
         assert len(result.cells) == 0
 
+    def test_serialize_preserves_header_comments(self) -> None:
+        serializer = PythonNotebookSerializer()
+        notebook = serializer.deserialize(
+            """import marimo
+
+__generated_with = "0.1.0"
+app = marimo.App()
+
+
+@app.cell  # pragma: no cover
+def _():  # type: ignore
+    x = 1
+    return
+"""
+        )
+
+        assert notebook.cells[0].decorator_comment == "# pragma: no cover"
+        assert notebook.cells[0].signature_comment == "# type: ignore"
+        result = serializer.serialize(notebook)
+        assert "@app.cell  # pragma: no cover" in result
+        assert "def _():  # type: ignore" in result
+
 
 class TestMarkdownNotebookSerializer:
     def test_serialize_basic(self) -> None:

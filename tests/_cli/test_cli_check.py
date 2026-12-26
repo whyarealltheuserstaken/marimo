@@ -193,6 +193,53 @@ def test_fix_preserves_ruff_after_function_body_comments(
     assert path.read_text() == formatted
 
 
+@pytest.mark.parametrize(
+    "comment_line",
+    [
+        "@app.cell  # pragma: no cover",
+        "def _():  # pragma: no cover",
+    ],
+)
+def test_fix_preserves_pragma_header_comments(
+    tmp_path: Path, comment_line: str
+) -> None:
+    path = tmp_path / "notebook.py"
+    decorator = (
+        comment_line if comment_line.startswith("@app.cell") else "@app.cell"
+    )
+    signature = (
+        comment_line if comment_line.startswith("def _():") else "def _():"
+    )
+    path.write_text(
+        f"""\
+import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+{decorator}
+{signature}
+    print("hello world")
+    return
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+    )
+
+    runner = CliRunner()
+    first = runner.invoke(check, [str(path), "--fix"])
+    assert first.exit_code == 0, first.output
+    fixed = path.read_text()
+    assert comment_line in fixed
+
+    second = runner.invoke(check, [str(path), "--fix"])
+    assert second.exit_code == 0, second.output
+    assert path.read_text() == fixed
+
+
 class TestLintCLI:
     """Test the check CLI command."""
 

@@ -25,7 +25,7 @@ from marimo._ast.names import (
     SETUP_CELL_NAME,
     TOPLEVEL_CELL_PREFIX,
 )
-from marimo._ast.parse import ast_parse
+from marimo._ast.parse import ast_parse, get_valid_decorator
 from marimo._ast.serialization import CellAnalysis
 from marimo._ast.toplevel import TopLevelExtraction, TopLevelStatus
 from marimo._ast.type_inference import infer_annotations
@@ -513,8 +513,60 @@ def _validate_serialized_cell(code: str) -> bool:
     return True
 
 
+def _append_comment(line: str, comment: str) -> str:
+    if not comment:
+        return line
+    return f"{line.rstrip()}  {comment}"
+
+
+def restore_header_comments(
+    code: str,
+    decorator_comment: str = "",
+    signature_comment: str = "",
+    *,
+    restore_signature: bool = False,
+) -> str:
+    """Reattach comments that codegen strips from cell headers."""
+    if not decorator_comment and not (restore_signature and signature_comment):
+        return code
+
+    tree = ast_parse(code)
+    node = tree.body[0]
+    if not isinstance(
+        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    ):
+        return code
+
+    lines = split_source_lines(code)
+    decorator = get_valid_decorator(node)
+    if (
+        decorator_comment
+        and decorator is not None
+        and decorator.end_lineno is not None
+    ):
+        index = decorator.end_lineno - 1
+        lines[index] = _append_comment(lines[index], decorator_comment)
+
+    if restore_signature and signature_comment:
+        header_start = node.lineno - 1
+        header = "\n".join(lines[header_start:])
+        for item in tokenize.tokenize(
+            io.BytesIO(header.encode("utf-8")).readline
+        ):
+            if item.type == tokenize.NEWLINE:
+                index = header_start + item.start[0] - 1
+                lines[index] = _append_comment(lines[index], signature_comment)
+                break
+
+    restored = "\n".join(lines)
+    return restored if _validate_serialized_cell(restored) else code
+
+
 def safe_serialize_cell(
-    extraction: TopLevelExtraction, status: TopLevelStatus
+    extraction: TopLevelExtraction,
+    status: TopLevelStatus,
+    decorator_comment: str = "",
+    signature_comment: str = "",
 ) -> str:
     """Additional defensive layer- we should _never_ generate invalid code."""
     code = serialize_cell(extraction, status)
@@ -526,7 +578,14 @@ def safe_serialize_cell(
         return generate_unparsable_cell(
             code=status.code, config=status.cell_config, name=status.name
         )
-    return code
+    if status.is_unparsable:
+        return code
+    return restore_header_comments(
+        code,
+        decorator_comment,
+        signature_comment,
+        restore_signature=status.is_cell,
+    )
 
 
 def generate_app_constructor(config: _AppConfig | None) -> str:
@@ -577,6 +636,10 @@ def generate_filecontents_from_ir(
         filename=filename,
         infer_types=infer_types,
         line_length=line_length,
+        cell_comments=[
+            (cell.decorator_comment, cell.signature_comment)
+            for cell in ir.cells
+        ],
     )
 
 
@@ -627,6 +690,7 @@ def generate_filecontents(
     filename: str | None = None,
     infer_types: TypeInferenceMode = "off",
     line_length: int = 79,
+    cell_comments: list[tuple[str, str]] | None = None,
 ) -> str:
     """Generate a Python notebook from cell source and configuration."""
 
@@ -650,7 +714,13 @@ def generate_filecontents(
                 name = f"_{name}"
             names[idx] = name
 
+    comments = list(cell_comments or [("", "")] * len(codes))
+    setup_index = (
+        names.index(SETUP_CELL_NAME) if SETUP_CELL_NAME in names else None
+    )
     setup_cell = pop_setup_cell(codes, names, cell_configs)
+    if setup_cell is not None and setup_index is not None:
+        comments.pop(setup_index)
     toplevel_defs: set[Name] = set()
     if setup_cell:
         toplevel_defs = set(setup_cell.defs)
@@ -668,7 +738,8 @@ def generate_filecontents(
             )
         )
     cell_blocks = [
-        safe_serialize_cell(extraction, status) for status in extraction
+        safe_serialize_cell(extraction, status, *comment)
+        for status, comment in zip(extraction, comments, strict=True)
     ]
 
     filecontents = []

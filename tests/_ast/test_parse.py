@@ -10,8 +10,10 @@ from inline_snapshot import snapshot
 from marimo._ast.parse import (
     Parser,
     _eval_kwargs,
+    extract_signature_comment,
     fixed_dedent,
     parse_notebook,
+    trailing_comment,
 )
 
 DIR_PATH = Path(__file__).parent
@@ -769,3 +771,57 @@ def test_recovery_survives_line_separator_in_earlier_cell() -> None:
         "def f():\n    pass\n    # 🔥",
         "x = (",
     ]
+
+
+def test_trailing_comment_uses_utf8_columns() -> None:
+    assert trailing_comment("@app.cell  # 🔥", len("@app.cell")) == "# 🔥"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("def _():  # pragma: no cover\n    return\n", "# pragma: no cover"),
+        (
+            "def _(\n    foo: int,\n):  # type: ignore\n    return\n",
+            "# type: ignore",
+        ),
+        ("async def _():  # noqa\n    return\n", "# noqa"),
+        ("def _():\n    return  # body\n", ""),
+        ("def _(x: int):\n    return\n", ""),
+    ],
+)
+def test_extract_signature_comment(source: str, expected: str) -> None:
+    assert extract_signature_comment(source) == expected
+
+
+def test_parse_preserves_cell_header_comments() -> None:
+    notebook = parse_notebook(
+        """import marimo
+
+__generated_with = "0.0.0"
+app = marimo.App()
+
+
+@app.cell(hide_code=True)  # type: ignore
+def _(
+    foo,
+):  # pragma: no cover
+    print(foo)
+    return
+
+
+@app.function  # noqa
+def foo():  # kept in source
+    return 1
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+    )
+    assert notebook is not None
+    cell, function = notebook.cells
+    assert cell.decorator_comment == "# type: ignore"
+    assert cell.signature_comment == "# pragma: no cover"
+    assert function.decorator_comment == "# noqa"
+    assert function.code == "def foo():  # kept in source\n    return 1"
