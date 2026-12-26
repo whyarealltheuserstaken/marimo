@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from marimo._ast.cell import CellConfig
@@ -24,12 +26,17 @@ from marimo._server.host.document import (
     apply_to_session,
     from_file,
     from_file_manager,
+    to_notebook_cell,
 )
 from marimo._session.notebook import AppFileManager
+from marimo._session.notebook.writer import NotebookWriter, cells_to_ir
 from marimo._types.ids import CellId_t
 from tests._runtime._helpers.session import mocked_kernel_session
 from tests._server.host.conftest import FakeSession
 from tests.performance import assert_call_budget, assert_no_cell_compilation
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _PYTHON = '''
 import marimo
@@ -213,6 +220,62 @@ async def test_deleted_or_disabled_cells_do_not_run_during_an_edit(
             await runtime.kernel.handle_message(command)
 
         assert runtime.stdout.messages == []
+
+
+_HEADER_COMMENT_NOTEBOOK = """\
+import marimo
+
+app = marimo.App()
+
+
+@app.cell  # pragma: no cover
+def _():  # type: ignore
+    x = 1
+    return (x,)
+"""
+
+
+def _assert_header_comments(contents: str) -> None:
+    assert "@app.cell  # pragma: no cover" in contents
+    assert "def _():  # type: ignore" in contents
+
+
+def test_host_document_keeps_header_comments(tmp_path: Path) -> None:
+    path = tmp_path / "notebook.py"
+    path.write_text(_HEADER_COMMENT_NOTEBOOK, encoding="utf-8")
+
+    file_cells, _ = from_file(str(path))
+    manager_cells, _ = from_file_manager(AppFileManager(str(path)))
+    notebook_cell = to_notebook_cell(file_cells[0])
+
+    assert file_cells[0].decorator_comment == "# pragma: no cover"
+    assert file_cells[0].signature_comment == "# type: ignore"
+    assert manager_cells[0].decorator_comment == "# pragma: no cover"
+    assert manager_cells[0].signature_comment == "# type: ignore"
+    assert notebook_cell.decorator_comment == "# pragma: no cover"
+    assert notebook_cell.signature_comment == "# type: ignore"
+
+
+def test_wasm_save_keeps_header_comments(tmp_path: Path) -> None:
+    path = tmp_path / "notebook.py"
+    path.write_text(_HEADER_COMMENT_NOTEBOOK, encoding="utf-8")
+    writer = NotebookWriter()
+
+    def save() -> str:
+        cells, app_config = from_file(str(path))
+        ir = cells_to_ir(
+            (to_notebook_cell(cell) for cell in cells),
+            app_config,
+        )
+        contents = writer.write_ir(path, notebook=ir, persist=False)
+        path.write_text(contents, encoding="utf-8")
+        return contents
+
+    first = save()
+    _assert_header_comments(first)
+    second = save()
+    _assert_header_comments(second)
+    assert second == first
 
 
 @pytest.mark.parametrize("cell_count", [10, 500])

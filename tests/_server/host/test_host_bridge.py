@@ -1082,6 +1082,63 @@ async def test_watched_file_updates_the_saved_revision(
         bridge.close()
 
 
+_HEADER_COMMENT_NOTEBOOK = """\
+import marimo
+
+app = marimo.App()
+
+
+@app.cell  # pragma: no cover
+def _():  # type: ignore
+    x = 1
+    return (x,)
+"""
+
+
+async def test_sessionless_save_keeps_header_comments(
+    manager: FakeManager, tmp_path: Path
+) -> None:
+    prepare(manager, tmp_path, "a.py")
+    path = tmp_path / "a.py"
+    path.write_text(_HEADER_COMMENT_NOTEBOOK)
+    bridge = SessionBridge(manager)  # type: ignore[arg-type]
+    await bridge.open()
+    record = bridge.index.notebook_for(str(path))
+    assert record is not None
+    notebook = await bridge.host.notebook(record.id)
+    (cell,) = notebook.document
+
+    assert cell.decorator_comment == "# pragma: no cover"
+    assert cell.signature_comment == "# type: ignore"
+
+    edited = (
+        await bridge.edit(
+            record.id, [replace_code(cell, "x = 2")], request_id="edit-1"
+        )
+    ).unwrap()
+    (edited_cell,) = (await bridge.host.notebook(record.id)).document
+    assert edited_cell.decorator_comment == "# pragma: no cover"
+    assert edited_cell.signature_comment == "# type: ignore"
+
+    await bridge.save(
+        record.id, if_match=[edited.document.etag], request_id="save-1"
+    )
+    first = path.read_text()
+    assert "@app.cell  # pragma: no cover" in first
+    assert "def _():  # type: ignore" in first
+    assert "x = 2" in first
+
+    notebook = await bridge.host.notebook(record.id)
+    await bridge.save(
+        record.id, if_match=[notebook.document.etag], request_id="save-2"
+    )
+    second = path.read_text()
+    assert "@app.cell  # pragma: no cover" in second
+    assert "def _():  # type: ignore" in second
+    assert second == first
+    bridge.close()
+
+
 async def test_save_writes_the_cells_and_keeps_the_app_config(
     manager: FakeManager, tmp_path: Path
 ) -> None:

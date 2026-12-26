@@ -72,6 +72,8 @@ def sources(cells: Iterable[NotebookCell]) -> list[DocumentCell]:
             cell.code,
             cell.name,
             _config(cell.config),
+            decorator_comment=cell.decorator_comment,
+            signature_comment=cell.signature_comment,
         )
         for cell in cells
     ]
@@ -86,6 +88,8 @@ def from_file_manager(
             data.code,
             data.name,
             _config(data.config),
+            decorator_comment=data.decorator_comment,
+            signature_comment=data.signature_comment,
         )
         for data in manager.app.cell_manager.cell_data()
     ]
@@ -140,6 +144,8 @@ def to_notebook_cell(cell: DocumentCell) -> NotebookCell:
         code=cell.code,
         name=cell.name,
         config=_cell_config(cell.config),
+        decorator_comment=cell.decorator_comment,
+        signature_comment=cell.signature_comment,
     )
 
 
@@ -197,6 +203,8 @@ def apply_to_document(
                     name=cell.name,
                     config=config,
                     after=previous,
+                    decorator_comment=cell.decorator_comment,
+                    signature_comment=cell.signature_comment,
                 )
             )
             codes[cell_id] = cell.code

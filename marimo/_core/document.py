@@ -89,6 +89,9 @@ class DocumentCell:
     code: str
     name: str = "_"
     config: protocol.CellConfig = field(default_factory=default_config)
+    # Header comments sit outside the cell body and are not part of the etag.
+    decorator_comment: str = ""
+    signature_comment: str = ""
     etag: protocol.Etag = field(init=False)
     """Identifies code, name, and config together."""
     code_fingerprint: str = field(init=False)
@@ -306,6 +309,17 @@ class Document:
                     change.base_etag, cell.id
                 ):
                     return Stale(index, cell.id)
+                else:
+                    # Protocol edits do not carry header comments.
+                    previous = staged[cell.id]
+                    cell = DocumentCell(
+                        cell.id,
+                        cell.code,
+                        cell.name,
+                        cell.config,
+                        decorator_comment=previous.decorator_comment,
+                        signature_comment=previous.signature_comment,
+                    )
                 staged[cell.id] = cell
                 touched[cell.id] = cell
             elif isinstance(change, protocol.DeleteCell):
