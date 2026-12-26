@@ -581,6 +581,8 @@ class App:
             code=source.code,
             config=source.config,
             name=source.name,
+            decorator_comment=source.decorator_comment,
+            signature_comment=source.signature_comment,
         )
         self._unparsable_code.append(code)
         self._unparsable = True
@@ -1043,17 +1045,26 @@ class InternalApp:
         """
         cm = self._app._cell_manager
         prev_compiled = dict(cm._compiled_cells)
+        prev_comments = {
+            data.cell_id: (data.decorator_comment, data.signature_comment)
+            for data in cm.cell_data()
+        }
         rebuilt = CellManager(prefix=cm.prefix)
         with rebuilt.batch_registration():
             for cell_id, code, name, config in zip(
                 cell_ids, codes, names, configs, strict=False
             ):
+                decorator_comment, signature_comment = prev_comments.get(
+                    cell_id, ("", "")
+                )
                 rebuilt.register_cell(
                     cell_id=cell_id,
                     code=code,
                     name=name,
                     config=config,
                     cell=prev_compiled.get(cell_id),
+                    decorator_comment=decorator_comment,
+                    signature_comment=signature_comment,
                 )
 
         transaction, _changed_cell_ids = cm.apply_diff_from(
@@ -1100,6 +1111,8 @@ class InternalApp:
                     code=cell_data.code,
                     name=cell_data.name,
                     options=cell_data.config.asdict(),
+                    decorator_comment=cell_data.decorator_comment,
+                    signature_comment=cell_data.signature_comment,
                 )
                 for cell_data in self._app._cell_manager.cell_data()
             ],

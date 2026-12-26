@@ -136,6 +136,8 @@ def source_cells(
                     code=fixed_dedent(cell.code).strip(),
                     name=name or DEFAULT_CELL_NAME,
                     config=CellConfig.from_dict(options),
+                    decorator_comment=cell.decorator_comment,
+                    signature_comment=cell.signature_comment,
                 )
             )
             continue
@@ -150,6 +152,8 @@ def source_cells(
                 if toplevel
                 else cell.name,
                 config=CellConfig.from_dict(cell.options),
+                decorator_comment=cell.decorator_comment,
+                signature_comment=cell.signature_comment,
             )
         )
     return cells

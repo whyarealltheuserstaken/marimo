@@ -422,6 +422,8 @@ class AppFileManager:
                             code=data.code,
                             name=data.name,
                             config=data.config,
+                            decorator_comment=data.decorator_comment,
+                            signature_comment=data.signature_comment,
                         )
                         for data in self.app.cell_manager.cell_data()
                     ]

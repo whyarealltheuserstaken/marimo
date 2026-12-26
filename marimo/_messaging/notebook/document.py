@@ -55,6 +55,9 @@ class NotebookCell(msgspec.Struct):
     name: str
     config: CellConfig
     version: int = 0
+    # Trailing comments on `@app.cell` / `def _():` sit outside the cell body.
+    decorator_comment: str = ""
+    signature_comment: str = ""
 
     def __repr__(self) -> str:
         first_line = self.code.split("\n", 1)[0]
@@ -185,6 +188,8 @@ class NotebookDocument:
                 # Own the config: copy on ingest so no two documents (or a
                 # document and its caller) ever share a mutable CellConfig.
                 config=structs_replace(change.config),
+                decorator_comment=change.decorator_comment,
+                signature_comment=change.signature_comment,
             )
             if change.after is not None:
                 idx = self._find_index(change.after)

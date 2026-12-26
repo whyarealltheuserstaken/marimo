@@ -56,6 +56,8 @@ def cells_to_ir(
                 code=cell.code,
                 name=cell.name or DEFAULT_CELL_NAME,
                 options=cell.config.asdict(),
+                decorator_comment=cell.decorator_comment,
+                signature_comment=cell.signature_comment,
             )
             for cell in cells
         ],

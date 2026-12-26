@@ -26,6 +26,8 @@ class CreateCell(
     config: CellConfig
     before: CellId_t | None = None
     after: CellId_t | None = None
+    decorator_comment: str = ""
+    signature_comment: str = ""
 
 
 class DeleteCell(

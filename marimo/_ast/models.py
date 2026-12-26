@@ -20,6 +20,8 @@ class CellData:
         name: User-provided name for the cell, or a default if none provided
         config: Configuration options for the cell like column placement, disabled state, etc.
         cell: The compiled Cell object if code is valid, None if code couldn't be parsed
+        decorator_comment: Trailing comment on the cell decorator, if any
+        signature_comment: Trailing comment on the cell function header, if any
     """
 
     cell_id: CellId_t
@@ -27,3 +29,5 @@ class CellData:
     name: str
     config: CellConfig
     cell: Cell | None
+    decorator_comment: str = ""
+    signature_comment: str = ""

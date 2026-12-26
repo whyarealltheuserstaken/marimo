@@ -60,6 +60,25 @@ def test_cells_to_ir_names_unnamed_cells() -> None:
     assert ir.header is None
 
 
+def test_cells_to_ir_keeps_header_comments() -> None:
+    ir = cells_to_ir(
+        [
+            NotebookCell(
+                CellId_t("c"),
+                "x = 1",
+                "_",
+                CellConfig(),
+                decorator_comment="# pragma: no cover",
+                signature_comment="# type: ignore",
+            )
+        ],
+        {},
+    )
+
+    assert ir.cells[0].decorator_comment == "# pragma: no cover"
+    assert ir.cells[0].signature_comment == "# type: ignore"
+
+
 def test_write_keeps_the_header(tmp_path: Path) -> None:
     path = tmp_path / "nb.py"
     path.write_text(NOTEBOOK)

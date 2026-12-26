@@ -422,3 +422,62 @@ def test_save_layout_needs_a_named_notebook() -> None:
     manager = AppFileManager(None)
     with pytest.raises(HTTPException):
         manager.save_layout({"type": "grid", "data": {}})
+
+
+_HEADER_COMMENT_NOTEBOOK = """\
+import marimo
+
+app = marimo.App()
+
+
+@app.cell  # pragma: no cover
+def _():  # type: ignore
+    x = 1
+    return (x,)
+"""
+
+
+def _assert_header_comments(contents: str) -> None:
+    assert "@app.cell  # pragma: no cover" in contents
+    assert "def _():  # type: ignore" in contents
+
+
+def test_save_from_cells_preserves_header_comments(tmp_path: Path) -> None:
+    path = tmp_path / "nb.py"
+    path.write_text(_HEADER_COMMENT_NOTEBOOK)
+    manager = AppFileManager(str(path))
+    cells = list(manager.app.cell_manager.document.cells)
+
+    assert cells[0].decorator_comment == "# pragma: no cover"
+    assert cells[0].signature_comment == "# type: ignore"
+
+    manager.save_from_cells(cells)
+    first = path.read_text()
+    _assert_header_comments(first)
+
+    reloaded = AppFileManager(str(path))
+    reloaded.save_from_cells(list(reloaded.app.cell_manager.document.cells))
+    second = path.read_text()
+    _assert_header_comments(second)
+    assert second == first
+
+
+def test_save_app_config_preserves_header_comments(tmp_path: Path) -> None:
+    path = tmp_path / "nb.py"
+    path.write_text(_HEADER_COMMENT_NOTEBOOK)
+    manager = AppFileManager(str(path))
+
+    manager.save_app_config({})
+    first = path.read_text()
+    _assert_header_comments(first)
+
+    manager.save_app_config({})
+    second = path.read_text()
+    _assert_header_comments(second)
+    assert second == first
+
+    reloaded = AppFileManager(str(path))
+    reloaded.save_app_config({})
+    third = path.read_text()
+    _assert_header_comments(third)
+    assert third == first

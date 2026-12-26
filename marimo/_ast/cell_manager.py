@@ -198,7 +198,11 @@ class CellManager:
         return cell
 
     def _register_cell(
-        self, cell: Cell, app: InternalApp | None = None
+        self,
+        cell: Cell,
+        app: InternalApp | None = None,
+        decorator_comment: str = "",
+        signature_comment: str = "",
     ) -> None:
         if app is None:
             raise ValueError("app must not be None")
@@ -211,6 +215,8 @@ class CellManager:
             name=cell.name,
             config=cell_impl.config,
             cell=cell,
+            decorator_comment=decorator_comment,
+            signature_comment=signature_comment,
         )
 
     def register_cell(
@@ -220,6 +226,8 @@ class CellManager:
         config: CellConfig | None,
         name: str = DEFAULT_CELL_NAME,
         cell: Cell | None = None,
+        decorator_comment: str = "",
+        signature_comment: str = "",
     ) -> None:
         """Register a new cell with the manager.
 
@@ -229,6 +237,8 @@ class CellManager:
             config: Cell configuration (column, disabled state, etc.)
             name: Name of the cell, defaults to DEFAULT_CELL_NAME
             cell: Optional Cell object for valid cells
+            decorator_comment: Trailing comment on the cell decorator
+            signature_comment: Trailing comment on the cell function header
         """
         if cell_id is None:
             cell_id = self.create_cell_id()
@@ -247,6 +257,8 @@ class CellManager:
             code=code,
             name=name,
             config=config,
+            decorator_comment=decorator_comment,
+            signature_comment=signature_comment,
         )
         if pending is not None:
             pending.append((change, cell))
@@ -313,10 +325,17 @@ class CellManager:
                 config=source.config,
                 name=source.name,
                 cell=None,
+                decorator_comment=source.decorator_comment,
+                signature_comment=source.signature_comment,
             )
             return
         cell._cell.configure(source.config)
-        self._register_cell(cell, app=app)
+        self._register_cell(
+            cell,
+            app=app,
+            decorator_comment=source.decorator_comment,
+            signature_comment=source.signature_comment,
+        )
 
     def reuse_compiled(self, source: NotebookCell, code: str) -> Cell | None:
         """A copy of the cell compiled under `source.id` from `code`, if any.
@@ -391,6 +410,8 @@ class CellManager:
             name=nb_cell.name,
             config=nb_cell.config,
             cell=self._compiled_cells.get(nb_cell.id),
+            decorator_comment=nb_cell.decorator_comment,
+            signature_comment=nb_cell.signature_comment,
         )
 
     def cell_name(self, cell_id: CellId_t) -> str:
@@ -667,6 +688,8 @@ class CellManager:
                         code=cd.code,
                         name=cd.name,
                         config=cd.config,
+                        decorator_comment=cd.decorator_comment,
+                        signature_comment=cd.signature_comment,
                     )
                 )
                 changed_cell_ids.add(cd.cell_id)
