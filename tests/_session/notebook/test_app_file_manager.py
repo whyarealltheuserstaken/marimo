@@ -278,6 +278,20 @@ def _cells_to_save(fm: AppFileManager) -> list[NotebookCell]:
     ]
 
 
+def test_rebind_updates_path_without_moving_the_file(tmp_path: Path) -> None:
+    original = _write_notebook(tmp_path / "nb.py")
+    fm = load_notebook(original)
+    relocated = tmp_path / "renamed.py"
+    original.rename(relocated)
+
+    fm.rebind(relocated)
+
+    assert fm.path == str(relocated.absolute())
+    fm.save_from_cells(_cells_to_save(fm))
+    assert relocated.exists()
+    assert not original.exists()
+
+
 def test_infer_types_defaults_off_without_config(tmp_path: Path) -> None:
     fm = load_notebook(_write_notebook(tmp_path / "nb.py"))
     assert fm.config_reader is None

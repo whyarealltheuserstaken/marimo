@@ -522,10 +522,26 @@ class PyodideBridge:
             info = self.file_system.move_file_or_directory(
                 body.path, body.new_path
             )
+            self._sync_notebook_after_move(body.path, body.new_path)
             response = FileMoveResponse(success=True, info=info)
         except Exception as e:
             response = FileMoveResponse(success=False, message=str(e))
         return self._dump(response)
+
+    def _sync_notebook_after_move(self, old_path: str, new_path: str) -> None:
+        from marimo._runtime.commands import RenameNotebookCommand
+        from marimo._utils.files import relocated_path_after_move
+
+        current = self.session.app_manager.path
+        if current is None:
+            return
+        relocated = relocated_path_after_move(current, old_path, new_path)
+        if relocated is None:
+            return
+        self.session.app_manager.rebind(relocated)
+        self.session.put_control_request(
+            RenameNotebookCommand(filename=relocated)
+        )
 
     def update_file(
         self,

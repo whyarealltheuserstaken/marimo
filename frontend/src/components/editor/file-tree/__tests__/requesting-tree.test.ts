@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { MockModules } from "@/__mocks__/common";
 import { toast } from "@/components/ui/use-toast";
+import { filenameAtom } from "@/core/saving/file-state";
+import { store } from "@/core/state/jotai";
 import type { FilePath } from "@/utils/paths";
 import { fileTreeNodeId, RequestingTree } from "../requesting-tree";
 
@@ -613,6 +615,61 @@ describe("RequestingTree", () => {
         "Shared/data.csv",
       );
       expect(tree.getDisplayPath("/external" as FilePath)).toBe("Shared");
+    });
+  });
+
+  describe("open notebook path sync", () => {
+    beforeEach(async () => {
+      await tree.expand(PRIMARY_ROOT_ID);
+      store.set(filenameAtom, "/root/file1");
+      document.title = "file1";
+      const url = new URL(window.location.href);
+      url.searchParams.set("file", "/root/file1");
+      window.history.replaceState({}, "", url.toString());
+    });
+
+    afterEach(() => {
+      store.set(filenameAtom, null);
+    });
+
+    test("updates the open notebook after a sidebar rename", async () => {
+      await tree.rename(PRIMARY_FILE_ID, "file2");
+
+      expect(store.get(filenameAtom)).toBe("/root/file2");
+      expect(document.title).toBe("file2");
+      expect(new URL(window.location.href).searchParams.get("file")).toBe(
+        "/root/file2",
+      );
+    });
+
+    test("updates the open notebook after a move into another folder", async () => {
+      await tree.move([PRIMARY_FILE_ID], EXTERNAL_ROOT_ID);
+
+      expect(store.get(filenameAtom)).toBe("/external/file1");
+      expect(new URL(window.location.href).searchParams.get("file")).toBe(
+        "/external/file1",
+      );
+    });
+
+    test("does not update the open notebook after renaming an unrelated file", async () => {
+      store.set(filenameAtom, "/root/other.py");
+      document.title = "other.py";
+
+      await tree.rename(PRIMARY_FILE_ID, "file2");
+
+      expect(store.get(filenameAtom)).toBe("/root/other.py");
+      expect(document.title).toBe("other.py");
+    });
+
+    test("does not update filename when rename fails", async () => {
+      sendRenameFileOrFolder.mockResolvedValueOnce({
+        success: false,
+        message: "Permission denied",
+      });
+
+      await tree.rename(PRIMARY_FILE_ID, "file2");
+
+      expect(store.get(filenameAtom)).toBe("/root/file1");
     });
   });
 });

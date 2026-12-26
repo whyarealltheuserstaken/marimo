@@ -14,6 +14,7 @@ from tests._server.api.endpoints.ws_helpers import receive_notification
 from tests._server.mocks import (
     get_session_manager,
     token_header,
+    with_session,
     workspace_scope,
 )
 
@@ -406,6 +407,183 @@ def test_move_file_or_directory(client: TestClient) -> None:
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "application/json"
     assert response.json()["success"] is True
+
+
+SESSION_ID = "file-explorer-session"
+
+
+def _session_headers(client: TestClient) -> dict[str, str]:
+    auth_token = get_session_manager(client).auth_token
+    return {
+        "Marimo-Session-Id": SESSION_ID,
+        **token_header(auth_token),
+    }
+
+
+def _open_notebook_path(client: TestClient) -> Path:
+    path = get_session_manager(client).workspace.get_unique_file_key()
+    assert path
+    notebook = Path(path)
+    assert notebook.exists()
+    return notebook
+
+
+def _save_session_notebook(client: TestClient) -> None:
+    session = get_session_manager(client).get_session(SESSION_ID)
+    assert session is not None
+    session.app_file_manager.save_from_cells(session.document.cells)
+
+
+@with_session(SESSION_ID)
+def test_move_open_notebook_updates_session_and_autosave(
+    client: TestClient,
+) -> None:
+    original = _open_notebook_path(client)
+    renamed = original.with_name(f"{original.stem}_sidebar.py")
+
+    response = client.post(
+        "/api/files/move",
+        headers=HEADERS,
+        json={"path": str(original), "newPath": str(renamed)},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+
+    session = get_session_manager(client).get_session(SESSION_ID)
+    assert session is not None
+    assert session.app_file_manager.path == os.path.abspath(renamed)
+    assert renamed.exists()
+    assert not original.exists()
+
+    _save_session_notebook(client)
+    assert renamed.exists()
+    assert not original.exists()
+
+    subsequent = renamed.with_name(f"{original.stem}_title.py")
+    rename_response = client.post(
+        "/api/kernel/rename",
+        headers=_session_headers(client),
+        json={"filename": str(subsequent)},
+    )
+    assert rename_response.status_code == 200, rename_response.text
+    assert rename_response.json() == {"success": True}
+    assert subsequent.exists()
+    assert not renamed.exists()
+    assert session.app_file_manager.path == os.path.abspath(subsequent)
+
+
+@with_session(SESSION_ID)
+def test_move_open_notebook_into_subdirectory(
+    client: TestClient,
+) -> None:
+    original = _open_notebook_path(client)
+    nested = original.parent / f"{original.stem}_nested"
+    nested.mkdir()
+    destination = nested / original.name
+
+    response = client.post(
+        "/api/files/move",
+        headers=HEADERS,
+        json={"path": str(original), "newPath": str(destination)},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+
+    session = get_session_manager(client).get_session(SESSION_ID)
+    assert session is not None
+    assert session.app_file_manager.path == os.path.abspath(destination)
+    _save_session_notebook(client)
+    assert destination.exists()
+    assert not original.exists()
+
+
+@with_session(SESSION_ID)
+def test_move_parent_directory_updates_open_notebook(
+    client: TestClient,
+) -> None:
+    original = _open_notebook_path(client)
+    folder = original.parent / f"{original.stem}_dir"
+    folder.mkdir()
+    nested = folder / original.name
+
+    move_into_folder = client.post(
+        "/api/files/move",
+        headers=HEADERS,
+        json={"path": str(original), "newPath": str(nested)},
+    )
+    assert move_into_folder.status_code == 200, move_into_folder.text
+    assert move_into_folder.json()["success"] is True
+
+    session = get_session_manager(client).get_session(SESSION_ID)
+    assert session is not None
+    assert session.app_file_manager.path == os.path.abspath(nested)
+
+    renamed_folder = original.parent / f"{original.stem}_dir_renamed"
+    response = client.post(
+        "/api/files/move",
+        headers=HEADERS,
+        json={"path": str(folder), "newPath": str(renamed_folder)},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+
+    relocated = renamed_folder / original.name
+    assert session.app_file_manager.path == os.path.abspath(relocated)
+    _save_session_notebook(client)
+    assert relocated.exists()
+    assert not nested.exists()
+
+
+@with_session(SESSION_ID)
+def test_move_unrelated_file_does_not_change_open_notebook(
+    client: TestClient,
+) -> None:
+    original = _open_notebook_path(client)
+    other = original.with_name(f"{original.stem}_other.txt")
+    other.write_text("unrelated")
+    renamed_other = original.with_name(f"{original.stem}_other_renamed.txt")
+
+    response = client.post(
+        "/api/files/move",
+        headers=HEADERS,
+        json={"path": str(other), "newPath": str(renamed_other)},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+
+    session = get_session_manager(client).get_session(SESSION_ID)
+    assert session is not None
+    assert session.app_file_manager.path == os.path.abspath(original)
+    assert original.exists()
+    _save_session_notebook(client)
+    assert original.exists()
+    assert renamed_other.exists()
+
+
+@with_session(SESSION_ID)
+def test_repeated_moves_of_open_notebook_are_idempotent(
+    client: TestClient,
+) -> None:
+    original = _open_notebook_path(client)
+    first = original.with_name(f"{original.stem}_first.py")
+    second = original.with_name(f"{original.stem}_second.py")
+
+    for source, destination in ((original, first), (first, second)):
+        response = client.post(
+            "/api/files/move",
+            headers=HEADERS,
+            json={"path": str(source), "newPath": str(destination)},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["success"] is True
+
+    session = get_session_manager(client).get_session(SESSION_ID)
+    assert session is not None
+    assert session.app_file_manager.path == os.path.abspath(second)
+    _save_session_notebook(client)
+    assert second.exists()
+    assert not original.exists()
+    assert not first.exists()
 
 
 def test_copy_file(client: TestClient) -> None:

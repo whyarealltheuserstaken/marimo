@@ -22,6 +22,26 @@ def natural_sort(filename: str) -> list[int | str]:
     ]
 
 
+def relocated_path_after_move(
+    path: str, moved_from: str, moved_to: str
+) -> str | None:
+    """Return `path` after `moved_from` is moved to `moved_to`.
+
+    Matches the moved file itself and any path inside a moved directory.
+    Returns `None` when `path` is unrelated to the move.
+    """
+    current = Path(os.path.abspath(path))
+    source = Path(os.path.abspath(moved_from))
+    destination = Path(os.path.abspath(moved_to))
+    if current == source:
+        return str(destination)
+    try:
+        relative = current.relative_to(source)
+    except ValueError:
+        return None
+    return str(destination / relative)
+
+
 def get_files(folder: str) -> Generator[Path, None, None]:
     """Recursively get all files from a folder."""
     with os.scandir(folder) as scan:

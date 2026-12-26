@@ -351,6 +351,16 @@ class AppFileManager:
 
             return new_path.name
 
+    def rebind(self, new_filename: str | Path) -> None:
+        """Point this manager at a notebook path that already moved on disk."""
+        new_path = Path(new_filename)
+        with self._save_lock:
+            if self._filename is not None and self._is_same_path(new_path):
+                return
+            self._invalidate_autosaves()
+            self._filename = new_path
+            self.app._app._filename = str(new_path)
+
     def read_layout_config(self) -> LayoutConfig | None:
         """Read layout configuration file.
 

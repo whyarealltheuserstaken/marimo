@@ -354,6 +354,9 @@ async def move_file_or_directory(
     try:
         file_system.get_info(body.path)
         info = file_system.move_file_or_directory(body.path, body.new_path)
+        await AppState(request).session_manager.sync_sessions_after_move(
+            body.path, body.new_path
+        )
         return FileMoveResponse(success=True, info=info)
     except Exception as e:
         LOGGER.error(f"Error moving file or directory: {e}")

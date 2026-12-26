@@ -1267,6 +1267,29 @@ def test_pyodide_bridge_move_file(
     assert new_path.exists()
 
 
+def test_pyodide_bridge_move_open_notebook_updates_session_path(
+    pyodide_bridge: PyodideBridge,
+    pyodide_app_file: Path,
+) -> None:
+    destination = pyodide_app_file.with_name("renamed.py")
+    request_json = json.dumps(
+        {
+            "path": str(pyodide_app_file),
+            "newPath": str(destination),
+        }
+    )
+
+    result = pyodide_bridge.move_file_or_directory(request_json)
+    response = json.loads(result)
+
+    assert response["success"] is True
+    assert destination.exists()
+    assert not pyodide_app_file.exists()
+    assert pyodide_bridge.session.app_manager.path == str(
+        destination.absolute()
+    )
+
+
 def test_pyodide_bridge_copy_file(
     pyodide_bridge: PyodideBridge,
     tmp_path: Path,

@@ -535,6 +535,30 @@ class SessionManager:
 
         return True, None
 
+    async def sync_sessions_after_move(
+        self, old_path: str, new_path: str
+    ) -> None:
+        """Keep session notebook paths aligned after a filesystem move."""
+        from marimo._runtime.commands import RenameNotebookCommand
+        from marimo._utils.files import relocated_path_after_move
+
+        for session in self._repository.get_all():
+            current = session.app_file_manager.path
+            if current is None:
+                continue
+            relocated = relocated_path_after_move(current, old_path, new_path)
+            if relocated is None:
+                continue
+            await session.rebind_path(relocated)
+            self.workspace.register_allowed_path(relocated)
+            await self._event_bus.emit_session_notebook_renamed(
+                session, current
+            )
+            session.put_control_request(
+                RenameNotebookCommand(filename=relocated),
+                from_consumer_id=None,
+            )
+
     async def trigger_file_change(self, path: str) -> None:
         """Handle a file change for all relevant sessions."""
         # Find all sessions associated with this file

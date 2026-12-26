@@ -192,6 +192,10 @@ class Session(Protocol):
         """Rename the path of the session."""
         ...
 
+    async def rebind_path(self, new_path: str) -> None:
+        """Point the session at a notebook path that already moved on disk."""
+        ...
+
     def put_control_request(
         self,
         request: commands.CommandMessage,

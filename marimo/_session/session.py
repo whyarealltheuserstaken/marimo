@@ -369,6 +369,15 @@ class SessionImpl(Session):
         """Rename the path of the session."""
         old_path = self.app_file_manager.path
         self.app_file_manager.rename(new_path)
+        await self._after_path_change(old_path)
+
+    async def rebind_path(self, new_path: str) -> None:
+        """Point the session at a notebook path that already moved on disk."""
+        old_path = self.app_file_manager.path
+        self.app_file_manager.rebind(new_path)
+        await self._after_path_change(old_path)
+
+    async def _after_path_change(self, old_path: str | None) -> None:
         if self._notebook_sandbox is not None:
             path = self.app_file_manager.path
             assert path is not None

@@ -8,6 +8,7 @@ import type {
   FileRoot,
   FileUpdateResponse,
 } from "@/core/network/types";
+import { syncOpenNotebookPathAfterMove } from "@/core/saving/open-notebook-path";
 import { prettyError } from "@/utils/errors";
 import { Functions } from "@/utils/functions";
 import { type FilePath, PathBuilder } from "@/utils/paths";
@@ -218,6 +219,7 @@ export class RequestingTree {
       .renameFileOrFolder({ path, newPath })
       .then(handleFileResponse);
     if (result) {
+      syncOpenNotebookPathAfterMove(path, newPath);
       await this.refreshPath(parentPath);
     }
   }
@@ -245,6 +247,7 @@ export class RequestingTree {
         .renameFileOrFolder({ path: originalPath, newPath })
         .then(handleFileResponse);
       if (result) {
+        syncOpenNotebookPathAfterMove(originalPath, newPath);
         refreshPaths.add(parent.data.path);
         refreshPaths.add(sourceParentPath);
       }
